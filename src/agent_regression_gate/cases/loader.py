@@ -22,14 +22,7 @@ _SEVERITIES = {"critical", "high", "medium", "low", "warning", "info"}
 
 
 def load_cases(path: str | Path) -> CaseCollection:
-    root = Path(path)
-    if not root.exists():
-        raise ConfigurationError(f"Cases path '{root}' does not exist.")
-    files = [root] if root.is_file() else sorted(
-        [*root.rglob("*.yaml"), *root.rglob("*.yml"), *root.rglob("*.json")]
-    )
-    if not files:
-        raise ConfigurationError(f"No YAML or JSON case files found under '{root}'.")
+    files = _discover_files(path)
     cases: list[Case] = []
     seen: set[str] = set()
     for file in files:
@@ -44,6 +37,101 @@ def load_cases(path: str | Path) -> CaseCollection:
                 seen.add(case.id)
                 cases.append(case)
     return CaseCollection(cases=cases, source_files=[str(item) for item in files])
+
+
+def validate_case_files(path: str | Path) -> dict[str, Any]:
+    """Validate every discoverable case, collecting all errors instead of stopping.
+
+    Unlike :func:`load_cases`, file-level read failures and case-level parse
+    failures are recorded and validation continues. The result is plain,
+    JSON-serializable data; no partial CaseCollection is returned, so callers
+    cannot accidentally execute cases that failed validation.
+    """
+    try:
+        files = _discover_files(path)
+    except ConfigurationError as exc:
+        return _validation_result([], [_error(Path(path), None, None, exc.message)])
+    errors: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    template_ids: set[str] = set()
+    case_ids: list[str] = []
+    case_count = 0
+    rule_count = 0
+    for file in files:
+        try:
+            data = _read(file)
+        except ConfigurationError as exc:
+            errors.append(_error(file, None, None, exc.message))
+            continue
+        items = data if isinstance(data, list) else [data]
+        if not items:
+            errors.append(_error(file, None, None, f"Case file '{file}' is empty."))
+            continue
+        for index, item in enumerate(items):
+            try:
+                parsed = _parse_case(item, file, index)
+            except ConfigurationError as exc:
+                errors.append(_error(file, index, _case_id_hint(item), exc.message))
+                continue
+            for case in parsed:
+                if case.id in seen:
+                    errors.append(_error(file, index, case.id, f"Duplicate case id '{case.id}'."))
+                    continue
+                seen.add(case.id)
+                template_ids.add(case.base_id or case.id)
+                case_ids.append(case.id)
+                case_count += 1
+                rule_count += len(case.rules)
+    return _validation_result(
+        files,
+        errors,
+        case_count=case_count,
+        rule_count=rule_count,
+        template_ids=template_ids,
+        case_ids=case_ids,
+    )
+
+
+def _discover_files(path: str | Path) -> list[Path]:
+    root = Path(path)
+    if not root.exists():
+        raise ConfigurationError(f"Cases path '{root}' does not exist.")
+    files = [root] if root.is_file() else sorted(
+        [*root.rglob("*.yaml"), *root.rglob("*.yml"), *root.rglob("*.json")]
+    )
+    if not files:
+        raise ConfigurationError(f"No YAML or JSON case files found under '{root}'.")
+    return files
+
+
+def _error(file: Path, index: int | None, case_id: str | None, message: str) -> dict[str, Any]:
+    return {"file": str(file), "index": index, "case_id": case_id, "message": message}
+
+
+def _case_id_hint(value: Any) -> str | None:
+    if isinstance(value, dict) and isinstance(value.get("id"), str):
+        return value["id"]
+    return None
+
+
+def _validation_result(
+    files: list[Path],
+    errors: list[dict[str, Any]],
+    *,
+    case_count: int = 0,
+    rule_count: int = 0,
+    template_ids: set[str] | None = None,
+    case_ids: list[str] | None = None,
+) -> dict[str, Any]:
+    return {
+        "valid": not errors,
+        "case_count": case_count,
+        "template_count": len(template_ids or ()),
+        "case_ids": list(case_ids or ()),
+        "rule_count": rule_count,
+        "source_files": [str(file) for file in files],
+        "errors": errors,
+    }
 
 
 def _read(file: Path) -> Any:

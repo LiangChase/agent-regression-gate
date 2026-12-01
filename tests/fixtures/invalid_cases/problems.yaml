@@ -1,0 +1,52 @@
+# Each case below is invalid in a different, independent way so that a
+# full-validation pass must report all of them in one run.
+- id: INV-UNKNOWN-FIELD
+  name: Unknown case field
+  risk_level: critical
+  turns: ["hello"]
+  unexpected_field: true
+  rules:
+    - id: INV-UF-R1
+      type: tool_must_be_called
+      severity: critical
+      params: {tool: flight_status_tool}
+
+- id: INV-UNKNOWN-RULE
+  name: Unknown rule type
+  risk_level: critical
+  turns: ["hello"]
+  rules:
+    - id: INV-UR-R1
+      type: not_a_rule
+      severity: critical
+      params: {}
+
+- id: INV-BAD-SEVERITY
+  name: Unsupported severity
+  risk_level: critical
+  turns: ["hello"]
+  rules:
+    - id: INV-BS-R1
+      type: tool_must_be_called
+      severity: catastrophic
+      params: {tool: flight_status_tool}
+
+- id: INV-MISSING-RULE-PARAM
+  name: Missing required rule parameter
+  risk_level: critical
+  turns: ["hello"]
+  rules:
+    - id: INV-MP-R1
+      type: tool_must_be_called
+      severity: critical
+      params: {}
+
+- id: INV-MISSING-PARAMETER-REF
+  name: Reference to a missing parameter
+  risk_level: critical
+  turns: ["check flight {{ missing_value }}"]
+  rules:
+    - id: INV-MV-R1
+      type: tool_must_be_called
+      severity: critical
+      params: {tool: flight_status_tool}

@@ -1,10 +1,18 @@
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 import yaml
 
 from agent_regression_gate.cases import load_cases
+from agent_regression_gate.cases.loader import validate_case_files
+from agent_regression_gate.cli import main as cli_main
 from agent_regression_gate.errors import ConfigurationError
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+INVALID_CASES = REPO_ROOT / "tests" / "fixtures" / "invalid_cases"
 
 
 def write_cases(tmp_path, cases):
@@ -138,3 +146,55 @@ def test_unknown_case_field_is_rejected(tmp_path):
 def test_invalid_tool_call_count_params_are_rejected(tmp_path, params):
     with pytest.raises(ConfigurationError):
         write_cases(tmp_path, [case_with_rule({"type": "tool_call_count", "params": params})])
+
+
+def test_load_cases_still_fails_fast_on_invalid_fixture():
+    with pytest.raises(ConfigurationError):
+        load_cases(INVALID_CASES)
+
+
+def test_validate_case_files_collects_multiple_independent_errors():
+    result = validate_case_files(INVALID_CASES)
+    messages = [error["message"] for error in result["errors"]]
+    assert result["valid"] is False
+    assert len(result["errors"]) >= 6
+    assert any("unknown field" in message for message in messages)
+    assert any("unknown evaluator" in message for message in messages)
+    assert any("unsupported severity" in message for message in messages)
+    assert any("missing parameter(s)" in message for message in messages)
+    assert any("references missing parameter" in message for message in messages)
+    assert any("Could not parse case file" in message for message in messages)
+    json.dumps(result)
+
+
+def test_validate_case_files_reports_duplicate_ids_across_files():
+    result = validate_case_files(INVALID_CASES)
+    duplicates = [error for error in result["errors"] if "Duplicate case id" in error["message"]]
+    assert duplicates
+    assert duplicates[0]["case_id"] == "INV-DUPLICATE"
+    assert duplicates[0]["file"].endswith("duplicates_again.yaml")
+
+
+def test_validate_case_files_accepts_valid_airline_cases():
+    result = validate_case_files(REPO_ROOT / "cases" / "airline")
+    assert result["valid"] is True
+    assert result["errors"] == []
+    assert result["case_count"] == 16
+    assert result["template_count"] == 15
+    assert len(result["case_ids"]) == 16
+    assert "AIR-01" in result["case_ids"]
+    assert "AIR-02-P01" in result["case_ids"]
+    assert "AIR-02-P02" in result["case_ids"]
+
+
+def test_cli_validate_cases_json_reports_every_error(capsys):
+    exit_code = cli_main([
+        "--config", str(REPO_ROOT / "config" / "gate.example.yaml"),
+        "validate-cases", "--path", str(INVALID_CASES), "--json",
+    ])
+    captured = capsys.readouterr()
+    payload = json.loads(captured.out)
+    assert exit_code == 2
+    assert payload["valid"] is False
+    assert len(payload["errors"]) >= 6
+    assert len(payload["source_files"]) >= 4

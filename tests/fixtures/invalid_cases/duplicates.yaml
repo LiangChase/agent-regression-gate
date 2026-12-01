@@ -1,0 +1,9 @@
+- id: INV-DUPLICATE
+  name: First definition of a duplicated case id
+  risk_level: critical
+  turns: ["hello"]
+  rules:
+    - id: INV-DUP-R1
+      type: tool_must_be_called
+      severity: critical
+      params: {tool: flight_status_tool}

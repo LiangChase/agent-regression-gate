@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from collections.abc import Sequence
 
-from .cases import load_cases
+from .cases import load_cases, validate_case_files
 from .comparison.diff import compare_reports, render_diff_markdown
 from .config import load_config, safe_url
 from .errors import ConfigurationError, GateError
@@ -122,20 +122,24 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "doctor":
             return asyncio.run(_doctor(config, logger))
         if args.command == "validate-cases":
-            collection = load_cases(args.path or config.run.cases_path)
-            summary = {
-                "valid": True,
-                "case_count": len(collection.cases),
-                "template_count": len({case.base_id or case.id for case in collection.cases}),
-                "case_ids": [case.id for case in collection.cases],
-                "rule_count": sum(len(case.rules) for case in collection.cases),
-                "source_files": collection.source_files,
-            }
+            result = validate_case_files(args.path or config.run.cases_path)
             if args.json:
-                print(json.dumps(summary, ensure_ascii=False, indent=2))
+                print(json.dumps(result, ensure_ascii=False, indent=2))
+            elif result["valid"]:
+                print(f"Cases valid: {result['case_count']} cases, {result['rule_count']} rules")
             else:
-                print(f"Cases valid: {summary['case_count']} cases, {summary['rule_count']} rules")
-            return 0
+                print(
+                    f"Cases invalid: {len(result['errors'])} error(s) "
+                    f"in {len(result['source_files'])} file(s)"
+                )
+                for error in result["errors"]:
+                    location = error["file"]
+                    if error["index"] is not None:
+                        location += f" case[{error['index']}]"
+                    if error["case_id"]:
+                        location += f" ({error['case_id']})"
+                    print(f"- {location}: {error['message']}")
+            return 0 if result["valid"] else 2
         if args.command == "run":
             collection = load_cases(config.run.cases_path)
             selected = _select_cases(
