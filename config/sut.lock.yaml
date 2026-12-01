@@ -4,6 +4,8 @@ sut:
   upstream_repository: https://github.com/openai/openai-cs-agents-demo.git
   project_repository: https://github.com/LiangChase/agent-regression-gate.git
   project_branch: SUT
+  #本地运行，确认本地 SUT 的 HEAD 等于 revision，且没有未提交修改
+  #CI 按 revision 去 GitHub 取那个版本测试。
   revision: 1c76c4284fcad8e83e7075e1617df58177a47fee
   local_branch_at_verification: SUT
   verification_date: 2026-11-14

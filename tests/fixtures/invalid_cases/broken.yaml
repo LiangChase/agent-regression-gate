@@ -1,0 +1,4 @@
+# Intentionally malformed YAML so the file-level read error is collected too.
+- id: INV-BROKEN
+  name: Broken file
+  turns: ["unterminated
